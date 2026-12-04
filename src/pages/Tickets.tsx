@@ -16,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useOrganization } from "@/contexts/OrganizationContext";
 
 type TicketStatus =
   | "open"
@@ -25,6 +26,8 @@ type TicketStatus =
   | "closed";
 
 type TicketPriority = "low" | "normal" | "high" | "urgent";
+
+type OrganizationRole = "owner" | "admin" | "agent" | "customer";
 
 type SortField =
   | "subject"
@@ -93,9 +96,13 @@ const statusOrder: Record<TicketStatus, number> = {
 
 export default function Tickets() {
   const { user } = useAuth();
+  const { activeOrganizationId, loading: organizationsLoading } =
+    useOrganization();
   const navigate = useNavigate();
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [role, setRole] = useState<OrganizationRole | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -111,42 +118,31 @@ export default function Tickets() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  // Fetch tickets
+  // Fetch tickets and organization role
+  // Fetch tickets for the selected organization
   useEffect(() => {
-    if (!user) return;
-
     let isMounted = true;
 
     async function fetchTickets() {
+      if (organizationsLoading) return;
+
+      if (!user || !activeOrganizationId) {
+        setTickets([]);
+        setLoading(false);
+        return;
+      }
+
       try {
         setLoading(true);
         setError("");
+        setCurrentPage(1);
 
-        // Find user's organization
-        const { data: membership, error: membershipError } = await supabase
-          .from("organization_members")
-          .select("organization_id")
-          .eq("user_id", user!.id)
-          .limit(1)
-          .maybeSingle();
-
-        if (membershipError) throw membershipError;
-
-        if (!membership) {
-          if (isMounted) {
-            setTickets([]);
-            setLoading(false);
-          }
-          return;
-        }
-
-        // Fetch organization tickets
         const { data: ticketData, error: ticketError } = await supabase
           .from("tickets")
           .select(
             "id, subject, description, status, priority, assigned_agent_id, created_at",
           )
-          .eq("organization_id", membership.organization_id)
+          .eq("organization_id", activeOrganizationId)
           .order("created_at", { ascending: false });
 
         if (ticketError) throw ticketError;
@@ -196,12 +192,15 @@ export default function Tickets() {
         console.error("Failed to fetch tickets:", err);
 
         if (isMounted) {
+          setTickets([]);
           setError(
             err instanceof Error ? err.message : "Something went wrong.",
           );
         }
       } finally {
-        if (isMounted) setLoading(false);
+        if (isMounted && !organizationsLoading) {
+          setLoading(false);
+        }
       }
     }
 
@@ -210,7 +209,7 @@ export default function Tickets() {
     return () => {
       isMounted = false;
     };
-  }, [user]);
+  }, [user, activeOrganizationId, organizationsLoading]);
 
   // Filter tickets
   const filteredTickets = useMemo(() => {
@@ -358,6 +357,24 @@ export default function Tickets() {
     URL.revokeObjectURL(url);
   }
 
+  // Role-specific descriptions
+  const pageDescription = (() => {
+    switch (role) {
+      case "customer":
+        return "View and track the support requests you have submitted.";
+
+      case "agent":
+        return "View and manage tickets assigned to you.";
+
+      case "owner":
+      case "admin":
+        return "Manage and track your organization's support tickets.";
+
+      default:
+        return "View your organization's support tickets.";
+    }
+  })();
+
   return (
     <div className="space-y-6">
       {/* Page heading and actions */}
@@ -365,9 +382,7 @@ export default function Tickets() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Tickets</h1>
 
-          <p className="text-sm text-muted-foreground">
-            Manage and track your organization's support tickets.
-          </p>
+          <p className="text-sm text-muted-foreground">{pageDescription}</p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -469,7 +484,7 @@ export default function Tickets() {
           </TableHeader>
 
           <TableBody>
-            {loading ? (
+            {loading || organizationsLoading ? (
               <TableRow>
                 <TableCell colSpan={5} className="h-32 text-center">
                   Loading tickets...

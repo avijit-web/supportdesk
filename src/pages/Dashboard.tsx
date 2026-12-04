@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import { useOrganization } from "@/contexts/OrganizationContext";
 import { supabase } from "@/lib/supabase";
+
 import {
   PieChart,
   Pie,
@@ -29,6 +31,8 @@ interface Ticket {
   assigned_agent_id: string | null;
   created_at: string;
 }
+
+type OrganizationRole = "owner" | "admin" | "agent" | "customer";
 
 interface DashboardData {
   total: number;
@@ -84,16 +88,33 @@ const priorityChartConfig = {
 
 const statusColorKeys = ["open", "inProgress", "waiting", "resolved", "closed"];
 
+const priorityColors: Record<string, string> = {
+  Low: "#3B82F6",
+  Normal: "#22C55E",
+  High: "#F97316",
+  Urgent: "#EF4444",
+};
+
 export default function Dashboard() {
   const { user } = useAuth();
 
+  const { activeOrganizationId, loading: organizationsLoading } =
+    useOrganization();
+
   const [dashboard, setDashboard] = useState(emptyDashboard);
+  const [role, setRole] = useState<OrganizationRole | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
+
     async function loadDashboard() {
-      if (!user) {
+      if (organizationsLoading) return;
+
+      if (!user || !activeOrganizationId) {
+        setDashboard(emptyDashboard);
+        setRole(null);
         setLoading(false);
         return;
       }
@@ -102,30 +123,34 @@ export default function Dashboard() {
       setError("");
 
       try {
-        // 1. Find the user's organization
-        const { data: memberships, error: membershipError } = await supabase
+        // 1. Get the user's role in the selected organization
+        const { data: membership, error: membershipError } = await supabase
           .from("organization_members")
-          .select("organization_id")
+          .select("role")
+          .eq("organization_id", activeOrganizationId)
           .eq("user_id", user.id)
-          .limit(1);
+          .maybeSingle();
 
         if (membershipError) throw membershipError;
 
-        if (!memberships?.length) {
-          setDashboard(emptyDashboard);
-          setLoading(false);
+        if (!membership) {
+          if (!cancelled) {
+            setDashboard(emptyDashboard);
+            setRole(null);
+          }
           return;
         }
 
-        const organizationId = memberships[0].organization_id;
+        const userRole = membership.role as OrganizationRole;
 
-        // 2. Fetch organization tickets
+        // 2. Fetch tickets for the selected organization
+        // RLS determines which tickets this user is allowed to see.
         const { data: tickets, error: ticketsError } = await supabase
           .from("tickets")
           .select(
             "id, subject, status, priority, customer_id, assigned_agent_id, created_at",
           )
-          .eq("organization_id", organizationId)
+          .eq("organization_id", activeOrganizationId)
           .order("created_at", { ascending: false });
 
         if (ticketsError) throw ticketsError;
@@ -158,36 +183,52 @@ export default function Dashboard() {
           { priority: "Urgent", count: countPriority("urgent") },
         ];
 
-        // 5. Assigned tickets
-        const assignedTickets = allTickets
-          .filter((ticket) => ticket.assigned_agent_id === user.id)
-          .slice(0, 5);
+        // 5. Tickets assigned to the current user (staff only)
+        const assignedTickets =
+          userRole === "customer"
+            ? []
+            : allTickets
+                .filter((ticket) => ticket.assigned_agent_id === user.id)
+                .slice(0, 5);
 
         // 6. Update dashboard
-        setDashboard({
-          total: allTickets.length,
-          open: countStatus("open"),
-          inProgress: countStatus("in_progress"),
-          resolved: countStatus("resolved"),
-          statusData,
-          priorityData,
-          recentTickets: allTickets.slice(0, 5),
-          assignedTickets,
-        });
+        if (!cancelled) {
+          setRole(userRole);
+
+          setDashboard({
+            total: allTickets.length,
+            open: countStatus("open"),
+            inProgress: countStatus("in_progress"),
+            resolved: countStatus("resolved"),
+            statusData,
+            priorityData,
+            recentTickets: allTickets.slice(0, 5),
+            assignedTickets,
+          });
+        }
       } catch (err) {
         console.error("Dashboard loading error:", err);
-        setError(
-          err instanceof Error ? err.message : "Failed to load dashboard.",
-        );
+
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load dashboard.",
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
 
     loadDashboard();
-  }, [user]);
 
-  if (loading) {
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeOrganizationId, organizationsLoading]);
+
+  if (loading || organizationsLoading) {
     return <div className="p-6">Loading dashboard...</div>;
   }
 
@@ -201,20 +242,53 @@ export default function Dashboard() {
 
   if (!user) return null;
 
+  if (!activeOrganizationId) {
+    return (
+      <div className="p-6">
+        <h1 className="text-2xl font-semibold">Dashboard</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Select an organization to view its dashboard.
+        </p>
+      </div>
+    );
+  }
+
+  const isCustomer = role === "customer";
+
   return (
     <div className="p-6">
       <h1 className="text-2xl font-semibold">Dashboard</h1>
+
       <p className="mt-1 text-sm text-muted-foreground">
-        Welcome back! Here's your support overview.
+        {isCustomer
+          ? "Here's an overview of your support requests."
+          : "Welcome back! Here's your support overview."}
       </p>
 
+      {/* Metric Cards */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard title="Total Tickets" value={dashboard.total} />
-        <MetricCard title="Open Tickets" value={dashboard.open} />
-        <MetricCard title="In Progress" value={dashboard.inProgress} />
-        <MetricCard title="Resolved" value={dashboard.resolved} />
+        <MetricCard
+          title="Total Tickets"
+          value={dashboard.total}
+          color="blue"
+        />
+
+        <MetricCard title="Open Tickets" value={dashboard.open} color="amber" />
+
+        <MetricCard
+          title="In Progress"
+          value={dashboard.inProgress}
+          color="violet"
+        />
+
+        <MetricCard
+          title="Resolved"
+          value={dashboard.resolved}
+          color="emerald"
+        />
       </div>
 
+      {/* Charts */}
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
         <section className="rounded-xl border bg-card p-5">
           <div className="mb-4">
@@ -283,32 +357,65 @@ export default function Dashboard() {
                 content={<ChartTooltipContent hideLabel />}
               />
 
-              <Bar
-                dataKey="count"
-                fill="var(--color-count)"
-                radius={[6, 6, 0, 0]}
-              />
+              <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                {dashboard.priorityData.map((item) => (
+                  <Cell
+                    key={item.priority}
+                    fill={priorityColors[item.priority]}
+                  />
+                ))}
+              </Bar>
             </BarChart>
           </ChartContainer>
         </section>
       </div>
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-2">
-        <TicketList title="Recent Tickets" tickets={dashboard.recentTickets} />
-
+      {/* Ticket Lists */}
+      <div
+        className={`mt-8 grid gap-6 ${
+          isCustomer ? "grid-cols-1" : "lg:grid-cols-2"
+        }`}
+      >
         <TicketList
-          title="My Assigned Tickets"
-          tickets={dashboard.assignedTickets}
+          title={isCustomer ? "My Recent Requests" : "Recent Tickets"}
+          tickets={dashboard.recentTickets}
         />
+
+        {!isCustomer && (
+          <TicketList
+            title="My Assigned Tickets"
+            tickets={dashboard.assignedTickets}
+          />
+        )}
       </div>
     </div>
   );
 }
 
-function MetricCard({ title, value }: { title: string; value: number }) {
+function MetricCard({
+  title,
+  value,
+  color,
+}: {
+  title: string;
+  value: number;
+  color: "blue" | "amber" | "violet" | "emerald";
+}) {
+  const colorClasses = {
+    blue: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300",
+    amber:
+      "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300",
+    violet:
+      "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900 dark:bg-violet-950/40 dark:text-violet-300",
+    emerald:
+      "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300",
+  };
+
   return (
-    <div className="rounded-xl border bg-card p-5">
-      <p className="text-sm text-muted-foreground">{title}</p>
+    <div
+      className={`rounded-xl border p-5 transition-shadow hover:shadow-md ${colorClasses[color]}`}
+    >
+      <p className="text-sm font-medium opacity-80">{title}</p>
       <p className="mt-2 text-3xl font-semibold">{value}</p>
     </div>
   );

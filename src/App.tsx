@@ -13,6 +13,14 @@ import Profile from "./pages/Profile";
 import CreateTicket from "./pages/CreateTicket";
 import MyTickets from "./pages/MyTickets";
 import TestOrganization from "./pages/TestOrganization";
+import Unassigned from "./pages/Unassigned";
+import Resolved from "./pages/Resolved";
+import TestAddMember from "./pages/TestAddMember";
+import Members from "./pages/Members";
+import Roles from "./pages/Roles";
+import Onboarding from "./pages/Onboarding";
+import TestOrganizationSettings from "./pages/TestOrganizationSettings";
+import OrganizationSettings from "./pages/OrganizationSettings";
 
 export default function App() {
   return (
@@ -22,7 +30,9 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/verify-otp" element={<VerifyOTP />} />
         </Route>
-
+        <Route element={<ProtectedRoute requireOrganization={false} />}>
+          <Route path="/onboarding" element={<Onboarding />} />
+        </Route>
         <Route element={<ProtectedRoute />}>
           <Route element={<DashboardLayout />}>
             <Route path="/dashboard" element={<Dashboard />} />
@@ -31,6 +41,19 @@ export default function App() {
             <Route path="/tickets/my" element={<MyTickets />} />
             <Route path="/test-organization" element={<TestOrganization />} />
             <Route path="/profile" element={<Profile />} />
+            <Route path="/tickets/unassigned" element={<Unassigned />} />
+            <Route path="/tickets/resolved" element={<Resolved />} />
+            {/* <Route path="/test-add-member" element={<TestAddMember />} /> */}
+            <Route path="/team/members" element={<Members />} />
+            <Route path="/team/roles" element={<Roles />} />
+            <Route
+              path="/settings/general"
+              element={<OrganizationSettings />}
+            />
+            {/* <Route
+              path="/test-organization-settings"
+              element={<TestOrganizationSettings />}
+            /> */}
             <Route path="/tickets/:ticketId" element={<TicketDetails />} />
           </Route>
         </Route>

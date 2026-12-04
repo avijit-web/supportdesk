@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import type { MouseEvent } from "react";
+
 import {
   LayoutDashboard,
   Ticket,
@@ -14,6 +16,9 @@ import {
   ShieldCheck,
   LifeBuoy,
   ChevronRight,
+  Building2,
+  Check,
+  ChevronsUpDown,
 } from "lucide-react";
 
 import {
@@ -32,10 +37,21 @@ import {
 } from "@/components/ui/sidebar";
 
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
+import { useOrganization } from "@/contexts/OrganizationContext";
 
 export default function AppSidebar() {
   const location = useLocation();
   const navigate = useNavigate();
+
+  const {
+    organizations,
+    activeOrganization,
+    activeOrganizationId,
+    loading: organizationsLoading,
+    switchOrganization,
+  } = useOrganization();
+
+  const [organizationMenuOpen, setOrganizationMenuOpen] = useState(false);
 
   const isTicketsActive = location.pathname.startsWith("/tickets");
   const isTeamActive = location.pathname.startsWith("/team");
@@ -50,7 +66,7 @@ export default function AppSidebar() {
   }
 
   function navigateFromLink(
-    event: React.MouseEvent<HTMLAnchorElement>,
+    event: MouseEvent<HTMLAnchorElement>,
     path: string,
   ) {
     event.preventDefault();
@@ -76,6 +92,74 @@ export default function AppSidebar() {
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
+
+        {/* Organization Switcher */}
+        <div className="px-2 pb-2 group-data-[collapsible=icon]:hidden">
+          <button
+            type="button"
+            onClick={() => setOrganizationMenuOpen((previous) => !previous)}
+            disabled={organizationsLoading || organizations.length === 0}
+            className="flex w-full items-center gap-2 rounded-lg border bg-background p-2 text-left hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-blue-100 text-blue-700">
+              <Building2 size={17} />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <p className="text-xs text-muted-foreground">Workspace</p>
+
+              <p className="truncate text-sm font-medium">
+                {organizationsLoading
+                  ? "Loading..."
+                  : (activeOrganization?.name ?? "No organization")}
+              </p>
+            </div>
+
+            <ChevronsUpDown
+              size={16}
+              className="shrink-0 text-muted-foreground"
+            />
+          </button>
+
+          {organizationMenuOpen && (
+            <div className="mt-2 rounded-lg border bg-background p-1 shadow-md">
+              <p className="px-2 py-2 text-xs font-medium text-muted-foreground">
+                YOUR ORGANIZATIONS
+              </p>
+
+              {organizations.map((organization) => (
+                <button
+                  key={organization.id}
+                  type="button"
+                  onClick={() => {
+                    switchOrganization(organization.id);
+                    setOrganizationMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent"
+                >
+                  <Building2
+                    size={16}
+                    className="shrink-0 text-muted-foreground"
+                  />
+
+                  <span className="min-w-0 flex-1 truncate">
+                    {organization.name}
+                  </span>
+
+                  {activeOrganizationId === organization.id && (
+                    <Check size={16} className="shrink-0 text-green-600" />
+                  )}
+                </button>
+              ))}
+
+              {organizations.length === 0 && !organizationsLoading && (
+                <p className="px-2 py-3 text-sm text-muted-foreground">
+                  You don't belong to any organization yet.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       </SidebarHeader>
 
       {/* Navigation */}
@@ -106,7 +190,7 @@ export default function AppSidebar() {
                 <SidebarMenuButton
                   tooltip="Tickets"
                   isActive={isTicketsActive}
-                  onClick={() => setTicketsOpen((prev) => !prev)}
+                  onClick={() => setTicketsOpen((previous) => !previous)}
                 >
                   <Ticket />
                   <span>Tickets</span>
@@ -124,7 +208,7 @@ export default function AppSidebar() {
                       <SidebarMenuSubButton
                         href="/tickets"
                         isActive={location.pathname === "/tickets"}
-                        onClick={(e) => navigateFromLink(e, "/tickets")}
+                        onClick={(event) => navigateFromLink(event, "/tickets")}
                       >
                         <Inbox />
                         <span>All Tickets</span>
@@ -135,7 +219,9 @@ export default function AppSidebar() {
                       <SidebarMenuSubButton
                         href="/tickets/my"
                         isActive={location.pathname === "/tickets/my"}
-                        onClick={(e) => navigateFromLink(e, "/tickets/my")}
+                        onClick={(event) =>
+                          navigateFromLink(event, "/tickets/my")
+                        }
                       >
                         <UserCheck />
                         <span>My Tickets</span>
@@ -146,8 +232,8 @@ export default function AppSidebar() {
                       <SidebarMenuSubButton
                         href="/tickets/unassigned"
                         isActive={location.pathname === "/tickets/unassigned"}
-                        onClick={(e) =>
-                          navigateFromLink(e, "/tickets/unassigned")
+                        onClick={(event) =>
+                          navigateFromLink(event, "/tickets/unassigned")
                         }
                       >
                         <Ticket />
@@ -159,8 +245,8 @@ export default function AppSidebar() {
                       <SidebarMenuSubButton
                         href="/tickets/resolved"
                         isActive={location.pathname === "/tickets/resolved"}
-                        onClick={(e) =>
-                          navigateFromLink(e, "/tickets/resolved")
+                        onClick={(event) =>
+                          navigateFromLink(event, "/tickets/resolved")
                         }
                       >
                         <CheckCircle />
@@ -194,7 +280,7 @@ export default function AppSidebar() {
                 <SidebarMenuButton
                   tooltip="Team"
                   isActive={isTeamActive}
-                  onClick={() => setTeamOpen((prev) => !prev)}
+                  onClick={() => setTeamOpen((previous) => !previous)}
                 >
                   <UserRound />
                   <span>Team</span>
@@ -212,7 +298,9 @@ export default function AppSidebar() {
                       <SidebarMenuSubButton
                         href="/team/members"
                         isActive={location.pathname === "/team/members"}
-                        onClick={(e) => navigateFromLink(e, "/team/members")}
+                        onClick={(event) =>
+                          navigateFromLink(event, "/team/members")
+                        }
                       >
                         <Users />
                         <span>Members</span>
@@ -223,7 +311,9 @@ export default function AppSidebar() {
                       <SidebarMenuSubButton
                         href="/team/roles"
                         isActive={location.pathname === "/team/roles"}
-                        onClick={(e) => navigateFromLink(e, "/team/roles")}
+                        onClick={(event) =>
+                          navigateFromLink(event, "/team/roles")
+                        }
                       >
                         <ShieldCheck />
                         <span>Roles</span>
@@ -244,7 +334,7 @@ export default function AppSidebar() {
                 <SidebarMenuButton
                   tooltip="Settings"
                   isActive={isSettingsActive}
-                  onClick={() => setSettingsOpen((prev) => !prev)}
+                  onClick={() => setSettingsOpen((previous) => !previous)}
                 >
                   <Settings />
                   <span>Settings</span>
@@ -262,8 +352,8 @@ export default function AppSidebar() {
                       <SidebarMenuSubButton
                         href="/settings/general"
                         isActive={location.pathname === "/settings/general"}
-                        onClick={(e) =>
-                          navigateFromLink(e, "/settings/general")
+                        onClick={(event) =>
+                          navigateFromLink(event, "/settings/general")
                         }
                       >
                         <Settings />
@@ -277,8 +367,8 @@ export default function AppSidebar() {
                         isActive={
                           location.pathname === "/settings/notifications"
                         }
-                        onClick={(e) =>
-                          navigateFromLink(e, "/settings/notifications")
+                        onClick={(event) =>
+                          navigateFromLink(event, "/settings/notifications")
                         }
                       >
                         <Bell />

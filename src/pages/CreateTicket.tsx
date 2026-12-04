@@ -4,7 +4,7 @@ import { ArrowLeft, Loader2 } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/contexts/AuthContext";
-
+import { useOrganization } from "@/contexts/OrganizationContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +20,8 @@ type TicketPriority = "low" | "normal" | "high" | "urgent";
 
 export default function CreateTicket() {
   const { user } = useAuth();
+  const { activeOrganizationId, loading: organizationsLoading } =
+    useOrganization();
   const navigate = useNavigate();
 
   const [subject, setSubject] = useState("");
@@ -37,6 +39,11 @@ export default function CreateTicket() {
       return;
     }
 
+    if (organizationsLoading || !activeOrganizationId) {
+      setError("Please select an organization before creating a ticket.");
+      return;
+    }
+
     if (!subject.trim() || !description.trim()) {
       setError("Please fill in all required fields.");
       return;
@@ -46,25 +53,10 @@ export default function CreateTicket() {
       setLoading(true);
       setError("");
 
-      // Find the logged-in user's organization.
-      const { data: membership, error: membershipError } = await supabase
-        .from("organization_members")
-        .select("organization_id")
-        .eq("user_id", user.id)
-        .limit(1)
-        .maybeSingle();
-
-      if (membershipError) throw membershipError;
-
-      if (!membership) {
-        throw new Error("You don't belong to an organization.");
-      }
-
-      // Create the ticket.
       const { data: ticket, error: ticketError } = await supabase
         .from("tickets")
         .insert({
-          organization_id: membership.organization_id,
+          organization_id: activeOrganizationId,
           customer_id: user.id,
           assigned_agent_id: null,
           subject: subject.trim(),
@@ -77,7 +69,6 @@ export default function CreateTicket() {
 
       if (ticketError) throw ticketError;
 
-      // Navigate to the newly created ticket.
       navigate(`/tickets/${ticket.id}`);
     } catch (err) {
       console.error("Failed to create ticket:", err);

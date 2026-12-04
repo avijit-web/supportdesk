@@ -42,6 +42,48 @@ export default function TestOrganization() {
     }
   };
 
+  const addAgent = async () => {
+    const { data, error } = await supabase
+      .from("organization_members")
+      .insert({
+        organization_id: "f5344d9a-ca44-4c26-9b07-bb5ed5e21df5",
+        user_id: "7b1ebaba-504a-419a-9bca-1a1f82829330",
+        role: "agent",
+      })
+      .select()
+      .single();
+
+    if (error) {
+      console.error("Failed to add agent:", error);
+      alert(error.message);
+      return;
+    }
+
+    console.log("Agent added:", data);
+    alert("Agent added successfully!");
+  };
+
+  const addCustomer = async () => {
+    const { data, error } = await supabase
+      .from("organization_members")
+      .insert({
+        organization_id: "f5344d9a-ca44-4c26-9b07-bb5ed5e21df5",
+        user_id: "c34104d8-53ef-42a6-9fac-9990495048f3",
+        role: "customer",
+      })
+      .select()
+      .single();
+
+    if (error) {
+      console.error(error);
+      alert(error.message);
+      return;
+    }
+
+    console.log(data);
+    alert("Customer added successfully!");
+  };
+
   return (
     <div className="space-y-4 p-6">
       <h1 className="text-2xl font-bold">Test Organization Creation</h1>
@@ -65,6 +107,10 @@ export default function TestOrganization() {
           </p>
         </div>
       )}
+
+      <button onClick={addAgent}>Add Agent to Acme Support</button>
+
+      <Button onClick={addCustomer}>Add Customer to Acme Support</Button>
     </div>
   );
 }

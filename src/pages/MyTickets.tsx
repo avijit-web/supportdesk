@@ -15,6 +15,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useOrganization } from "@/contexts/OrganizationContext";
+
+type OrganizationRole = "owner" | "admin" | "agent" | "customer";
 
 interface Ticket {
   id: string;
@@ -34,10 +37,15 @@ interface Customer {
 
 export default function MyTickets() {
   const { user } = useAuth();
+
+  const { activeOrganizationId, loading: organizationsLoading } =
+    useOrganization();
+
   const navigate = useNavigate();
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [role, setRole] = useState<OrganizationRole | null>(null);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -47,64 +55,130 @@ export default function MyTickets() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!user) return;
+    let isMounted = true;
 
     const fetchMyTickets = async () => {
+      if (organizationsLoading) return;
+
+      if (!user || !activeOrganizationId) {
+        if (isMounted) {
+          setRole(null);
+          setTickets([]);
+          setCustomers([]);
+          setLoading(false);
+        }
+        return;
+      }
+
       setLoading(true);
       setError("");
 
       try {
-        // Fetch tickets assigned to the logged-in user
-        const { data: ticketData, error: ticketError } = await supabase
+        // Get the user's role in the selected organization.
+        const { data: membership, error: membershipError } = await supabase
+          .from("organization_members")
+          .select("role")
+          .eq("organization_id", activeOrganizationId)
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+        if (membershipError) throw membershipError;
+
+        if (!membership) {
+          if (isMounted) {
+            setRole(null);
+            setTickets([]);
+            setCustomers([]);
+          }
+          return;
+        }
+
+        const userRole = membership.role as OrganizationRole;
+
+        if (isMounted) setRole(userRole);
+
+        // Customers see tickets they created.
+        // Staff see tickets assigned to them.
+        let query = supabase
           .from("tickets")
           .select(
             "id, subject, description, status, priority, customer_id, organization_id, created_at",
           )
-          .eq("assigned_agent_id", user.id)
-          .order("created_at", { ascending: false });
+          .eq("organization_id", activeOrganizationId);
+
+        if (userRole === "customer") {
+          query = query.eq("customer_id", user.id);
+        } else {
+          query = query.eq("assigned_agent_id", user.id);
+        }
+
+        const { data: ticketData, error: ticketError } = await query.order(
+          "created_at",
+          { ascending: false },
+        );
 
         if (ticketError) throw ticketError;
 
         const fetchedTickets = ticketData ?? [];
-        setTickets(fetchedTickets);
 
-        // Fetch customer profiles for these tickets
-        const customerIds = [
-          ...new Set(fetchedTickets.map((ticket) => ticket.customer_id)),
-        ];
+        // Load customer profiles for staff views.
+        if (userRole !== "customer") {
+          const customerIds = [
+            ...new Set(fetchedTickets.map((ticket) => ticket.customer_id)),
+          ];
 
-        if (customerIds.length > 0) {
-          const { data: customerData, error: customerError } = await supabase
-            .from("profiles")
-            .select("id, full_name")
-            .in("id", customerIds);
+          if (customerIds.length > 0) {
+            const { data: customerData, error: customerError } = await supabase
+              .from("profiles")
+              .select("id, full_name")
+              .in("id", customerIds);
 
-          if (customerError) throw customerError;
+            if (customerError) throw customerError;
 
-          setCustomers(customerData ?? []);
+            if (isMounted) setCustomers(customerData ?? []);
+          } else {
+            if (isMounted) setCustomers([]);
+          }
         } else {
-          setCustomers([]);
+          if (isMounted) setCustomers([]);
+        }
+
+        if (isMounted) {
+          setTickets(fetchedTickets);
         }
       } catch (err) {
-        console.error("Error fetching assigned tickets:", err);
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Something went wrong while fetching tickets.",
-        );
+        console.error("Error fetching my tickets:", err);
+
+        if (isMounted) {
+          setTickets([]);
+          setCustomers([]);
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Something went wrong while fetching tickets.",
+          );
+        }
       } finally {
-        setLoading(false);
+        if (isMounted) setLoading(false);
       }
     };
 
     fetchMyTickets();
-  }, [user]);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [user, activeOrganizationId, organizationsLoading]);
+
+  const isCustomer = role === "customer";
 
   const filteredTickets = useMemo(() => {
     return tickets.filter((ticket) => {
+      const searchTerm = search.toLowerCase();
+
       const matchesSearch =
-        ticket.subject.toLowerCase().includes(search.toLowerCase()) ||
-        ticket.description.toLowerCase().includes(search.toLowerCase());
+        ticket.subject.toLowerCase().includes(searchTerm) ||
+        ticket.description.toLowerCase().includes(searchTerm);
 
       const matchesStatus =
         statusFilter === "all" || ticket.status === statusFilter;
@@ -124,7 +198,7 @@ export default function MyTickets() {
   };
 
   const formatDate = (date: string) => {
-    return new Date(date).toLocaleDateString();
+    return new Date(date).toLocaleDateString("en-IN");
   };
 
   const getStatusClass = (status: string) => {
@@ -166,7 +240,7 @@ export default function MyTickets() {
       .join(" ");
   };
 
-  if (loading) {
+  if (loading || organizationsLoading) {
     return (
       <div className="flex min-h-[300px] items-center justify-center">
         <p className="text-muted-foreground">Loading your tickets...</p>
@@ -185,21 +259,26 @@ export default function MyTickets() {
 
   return (
     <div className="space-y-6">
-      {/* Page heading */}
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">My Tickets</h1>
+        <h1 className="text-2xl font-bold tracking-tight">
+          {isCustomer ? "My Requests" : "My Tickets"}
+        </h1>
+
         <p className="text-sm text-muted-foreground">
-          Tickets currently assigned to you.
+          {isCustomer
+            ? "Track the support requests you have submitted."
+            : "Tickets currently assigned to you."}
         </p>
       </div>
 
-      {/* Summary */}
       <div className="rounded-lg border p-4">
-        <p className="text-sm text-muted-foreground">Total assigned tickets</p>
+        <p className="text-sm text-muted-foreground">
+          {isCustomer ? "Total submitted requests" : "Total assigned tickets"}
+        </p>
+
         <p className="mt-1 text-2xl font-bold">{tickets.length}</p>
       </div>
 
-      {/* Filters */}
       <div className="flex flex-col gap-3 sm:flex-row">
         <Input
           placeholder="Search tickets..."
@@ -245,13 +324,14 @@ export default function MyTickets() {
         </Button>
       </div>
 
-      {/* Tickets table */}
       <div className="rounded-md border">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Ticket</TableHead>
-              <TableHead>Customer</TableHead>
+
+              {!isCustomer && <TableHead>Customer</TableHead>}
+
               <TableHead>Status</TableHead>
               <TableHead>Priority</TableHead>
               <TableHead>Created</TableHead>
@@ -262,11 +342,13 @@ export default function MyTickets() {
             {filteredTickets.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={5}
+                  colSpan={isCustomer ? 4 : 5}
                   className="h-32 text-center text-muted-foreground"
                 >
                   {tickets.length === 0
-                    ? "No tickets are assigned to you yet."
+                    ? isCustomer
+                      ? "You haven't submitted any requests yet."
+                      : "No tickets are assigned to you yet."
                     : "No tickets match your filters."}
                 </TableCell>
               </TableRow>
@@ -279,12 +361,15 @@ export default function MyTickets() {
                 >
                   <TableCell>
                     <div className="font-medium">{ticket.subject}</div>
+
                     <div className="max-w-[300px] truncate text-xs text-muted-foreground">
                       {ticket.description}
                     </div>
                   </TableCell>
 
-                  <TableCell>{getCustomerName(ticket.customer_id)}</TableCell>
+                  {!isCustomer && (
+                    <TableCell>{getCustomerName(ticket.customer_id)}</TableCell>
+                  )}
 
                   <TableCell>
                     <span
@@ -315,7 +400,8 @@ export default function MyTickets() {
       </div>
 
       <p className="text-sm text-muted-foreground">
-        Showing {filteredTickets.length} of {tickets.length} assigned tickets.
+        Showing {filteredTickets.length} of {tickets.length}{" "}
+        {isCustomer ? "submitted requests" : "assigned tickets"}.
       </p>
     </div>
   );
