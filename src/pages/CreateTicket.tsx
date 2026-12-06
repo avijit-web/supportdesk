@@ -53,23 +53,25 @@ export default function CreateTicket() {
       setLoading(true);
       setError("");
 
-      const { data: ticket, error: ticketError } = await supabase
-        .from("tickets")
-        .insert({
-          organization_id: activeOrganizationId,
-          customer_id: user.id,
-          assigned_agent_id: null,
-          subject: subject.trim(),
-          description: description.trim(),
-          status: "open",
-          priority,
-        })
-        .select("id")
-        .single();
+      const { data, error: ticketError } = await supabase.functions.invoke(
+        "create-ticket",
+        {
+          body: {
+            organization_id: activeOrganizationId,
+            subject: subject.trim(),
+            description: description.trim(),
+            priority,
+          },
+        },
+      );
 
       if (ticketError) throw ticketError;
 
-      navigate(`/tickets/${ticket.id}`);
+      if (!data?.ticket?.id) {
+        throw new Error("Ticket was created, but no ticket ID was returned.");
+      }
+
+      navigate(`/tickets/${data.ticket.id}`);
     } catch (err) {
       console.error("Failed to create ticket:", err);
 

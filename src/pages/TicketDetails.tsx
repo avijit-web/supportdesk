@@ -13,7 +13,7 @@ import { supabase } from "@/lib/supabase";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-
+import TicketConversation from "@/components/tickets/TicketConversation";
 import {
   Card,
   CardContent,
@@ -21,6 +21,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import TicketActivity from "@/components/tickets/TicketActivity";
+import TicketAttachments from "@/components/tickets/TicketAttachments";
 
 type TicketStatus =
   | "open"
@@ -263,19 +265,19 @@ export default function TicketDetails() {
       setError("");
       setSuccess("");
 
-      const updatedAt = new Date().toISOString();
+      // const updatedAt = new Date().toISOString();
 
       // Agents can update status and priority only.
       // Owners and admins can also change assignment.
       const updates: {
         status: TicketStatus;
         priority: TicketPriority;
-        updated_at: string;
+        // updated_at: string;
         assigned_agent_id?: string | null;
       } = {
         status,
         priority,
-        updated_at: updatedAt,
+        // updated_at: updatedAt,
       };
 
       if (canAssignAgent) {
@@ -305,7 +307,7 @@ export default function TicketDetails() {
               status,
               priority,
               assigned_agent_id: newAssignedAgentId,
-              updated_at: updatedAt,
+              // updated_at: updatedAt,
             }
           : previous,
       );
@@ -421,26 +423,13 @@ export default function TicketDetails() {
           </Card>
 
           {/* Conversation placeholder */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Conversation</CardTitle>
-              <CardDescription>
-                Customer replies and internal notes will appear here.
-              </CardDescription>
-            </CardHeader>
+          {userRole && (
+            <TicketConversation ticketId={ticket.id} userRole={userRole} />
+          )}
 
-            <CardContent>
-              <div className="rounded-md border border-dashed p-8 text-center">
-                <p className="text-sm text-muted-foreground">
-                  No conversation messages yet.
-                </p>
+          {userRole && <TicketActivity ticketId={ticket.id} />}
 
-                <p className="mt-1 text-xs text-muted-foreground">
-                  We'll implement replies and internal notes next.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+          {userRole && <TicketAttachments ticketId={ticket.id} />}
         </div>
 
         {/* Sidebar */}

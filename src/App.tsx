@@ -15,11 +15,9 @@ import MyTickets from "./pages/MyTickets";
 import TestOrganization from "./pages/TestOrganization";
 import Unassigned from "./pages/Unassigned";
 import Resolved from "./pages/Resolved";
-import TestAddMember from "./pages/TestAddMember";
 import Members from "./pages/Members";
 import Roles from "./pages/Roles";
 import Onboarding from "./pages/Onboarding";
-import TestOrganizationSettings from "./pages/TestOrganizationSettings";
 import OrganizationSettings from "./pages/OrganizationSettings";
 
 export default function App() {

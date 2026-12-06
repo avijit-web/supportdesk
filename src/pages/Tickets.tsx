@@ -101,7 +101,7 @@ export default function Tickets() {
   const navigate = useNavigate();
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
-  const [role, setRole] = useState<OrganizationRole | null>(null);
+  const [role] = useState<OrganizationRole | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
